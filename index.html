@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="ORRERY is a local-first counterfactual decision instrument for finding the smallest fact that changes a decision."
+    />
+    <meta name="theme-color" content="#0d0f0e" />
+    <title>ORRERY — Find the smallest fact</title>
+    <link rel="stylesheet" href="./src/styles.css" />
+    <script type="module" src="./src/app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#instrument">Skip to the instrument</a>
+    <div class="grain" aria-hidden="true"></div>
+
+    <nav class="nav-shell" aria-label="Primary navigation">
+      <a class="brand" href="#top" aria-label="ORRERY home">
+        <span class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </span>
+        <span>ORRERY</span>
+      </a>
+      <div class="nav-links">
+        <a href="#instrument">Instrument</a>
+        <a href="#method">Method</a>
+      </div>
+      <a class="nav-action" href="#instrument">Open field</a>
+    </nav>
+
+    <main id="top">
+      <header class="hero">
+        <canvas id="hero-field" class="hero-field" aria-hidden="true"></canvas>
+        <div class="hero-halo" aria-hidden="true"></div>
+        <div class="hero-copy reveal">
+          <p class="hero-kicker">A counterfactual decision instrument</p>
+          <h1 class="max-w-6xl" aria-label="Find the smallest fact that changes the decision.">
+            <span aria-hidden="true">Find the smallest fact</span>
+            <span aria-hidden="true">that changes the decision.</span>
+          </h1>
+          <p class="hero-deck">
+            Put three paths into motion. See where the choice flips. Leave with a
+            falsifiable test instead of a confident-looking guess.
+          </p>
+          <div class="hero-actions">
+            <a class="button button-primary magnetic" href="#instrument">Open the instrument</a>
+            <a class="button button-secondary" href="#method">See how it thinks</a>
+          </div>
+        </div>
+        <div class="hero-aside reveal" aria-hidden="true">
+          <div class="hero-aside-line"></div>
+          <p>Local first</p>
+          <p>Deterministic</p>
+          <p>Explicitly synthetic</p>
+        </div>
+      </header>
+
+      <section class="instrument-section" id="instrument" aria-labelledby="instrument-title">
+        <div class="section-heading reveal">
+          <p class="section-intro">The working field</p>
+          <h2 id="instrument-title">Three paths. One contested assumption.</h2>
+          <p>
+            Adjust what you believe, how good the evidence is, and how reversible each
+            move remains. ORRERY keeps the arithmetic visible.
+          </p>
+        </div>
+
+        <div class="scenario-switcher reveal" role="group" aria-label="Starter dossiers">
+          <button type="button" data-preset="focused-release">
+            <span>Product</span>
+            <strong>Earn the build</strong>
+          </button>
+          <button type="button" data-preset="creative-format">
+            <span>Creative</span>
+            <strong>Test the format</strong>
+          </button>
+          <button type="button" data-preset="system-shape">
+            <span>System</span>
+            <strong>Reduce the drag</strong>
+          </button>
+        </div>
+
+        <div class="instrument-status" aria-live="polite">
+          <span id="save-status">Saved locally</span>
+          <span class="status-rule" aria-hidden="true"></span>
+          <span id="state-hash">State —</span>
+        </div>
+
+        <div class="instrument-grid">
+          <article class="panel composer-panel reveal" aria-labelledby="composer-title">
+            <div class="panel-heading">
+              <div>
+                <p id="dossier-kind">Product decision</p>
+                <h3 id="composer-title">Frame the field</h3>
+              </div>
+              <button class="text-button" id="reset-dossier" type="button">Reset</button>
+            </div>
+
+            <label class="question-field" for="dossier-title">
+              <span>The question</span>
+              <textarea id="dossier-title" rows="2" maxlength="120"></textarea>
+            </label>
+
+            <div class="global-controls" aria-label="Decision posture">
+              <label class="range-field" for="risk-posture">
+                <span>
+                  <span>Risk posture</span>
+                  <output id="risk-posture-value" for="risk-posture">56%</output>
+                </span>
+                <input id="risk-posture" type="range" min="0" max="100" value="56" />
+                <small>From option-seeking to loss-sensitive</small>
+              </label>
+              <label class="range-field" for="urgency">
+                <span>
+                  <span>Cost of delay</span>
+                  <output id="urgency-value" for="urgency">64%</output>
+                </span>
+                <input id="urgency" type="range" min="0" max="100" value="64" />
+                <small>How expensive another cycle feels</small>
+              </label>
+            </div>
+
+            <div class="option-accordion" id="option-accordion" aria-label="Paths to compare"></div>
+
+            <details class="premise-editor">
+              <summary>Bind the premise and its falsifier</summary>
+              <div class="premise-grid">
+                <label class="premise-field" for="dossier-assumption">
+                  <span>Assumption</span>
+                  <textarea id="dossier-assumption" rows="2" maxlength="180"></textarea>
+                </label>
+                <label class="premise-field" for="dossier-falsifier">
+                  <span>Falsifier</span>
+                  <textarea id="dossier-falsifier" rows="2" maxlength="180"></textarea>
+                </label>
+              </div>
+            </details>
+          </article>
+
+          <article class="panel frontier-panel reveal" aria-labelledby="frontier-title">
+            <div class="panel-heading frontier-heading">
+              <div>
+                <p>Decision frontier</p>
+                <h3 id="frontier-title">Where the choice changes</h3>
+              </div>
+              <div class="posture-readout">
+                <span>Posture</span>
+                <strong id="posture-readout">56</strong>
+              </div>
+            </div>
+
+            <div class="chart-wrap">
+              <svg
+                id="frontier-chart"
+                viewBox="0 0 720 270"
+                role="img"
+                aria-labelledby="frontier-title frontier-description"
+              >
+                <desc id="frontier-description">
+                  Modeled utility for three paths across risk postures from zero to one hundred.
+                </desc>
+              </svg>
+              <div class="chart-tooltip" id="chart-tooltip" hidden></div>
+            </div>
+            <div class="chart-legend" id="chart-legend" aria-label="Compared paths"></div>
+          </article>
+
+          <article class="panel decision-panel reveal" aria-labelledby="decision-title">
+            <div class="decision-topline">
+              <p>Smallest contested fact</p>
+              <span id="simulation-seed">Seed 156</span>
+            </div>
+            <h3 id="decision-title">Calculating the field…</h3>
+            <p class="decision-explanation" id="decision-explanation"></p>
+
+            <div class="flip-meter" aria-hidden="true">
+              <span id="flip-meter-fill"></span>
+              <i id="flip-meter-marker"></i>
+            </div>
+
+            <div class="probability-field" id="probability-field"></div>
+
+            <div class="decision-actions">
+              <button class="button button-primary" id="rerun-field" type="button">
+                Rerun the field
+              </button>
+              <button class="button button-quiet" id="copy-brief" type="button">
+                Copy brief
+              </button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="method-section" id="method" aria-labelledby="method-title">
+        <div class="method-sticky">
+          <p class="section-intro">A readable model</p>
+          <h2 id="method-title">
+            Read the
+            <span class="inline-worldline" aria-hidden="true">
+              <i></i><i></i><i></i><i></i><i></i>
+            </span>
+            field, not the verdict.
+          </h2>
+          <p>
+            ORRERY separates what the model says from why it says it. Each result can be
+            reproduced, challenged, and retired when its falsifier arrives.
+          </p>
+        </div>
+
+        <div class="method-steps">
+          <article class="method-step dispatch-card">
+            <span class="method-index">A</span>
+            <div>
+              <h3>Start with rival paths</h3>
+              <p>
+                A decision becomes inspectable when alternatives share the same units:
+                confidence, stakes, reversibility, evidence, and the effort required to learn.
+              </p>
+            </div>
+          </article>
+          <article class="method-step dispatch-card">
+            <span class="method-index">B</span>
+            <div>
+              <h3>Stress the assumptions</h3>
+              <p>
+                Eight hundred seeded draws widen weak evidence and preserve strong evidence.
+                The field shows how often each path leads, without pretending frequency is truth.
+              </p>
+            </div>
+          </article>
+          <article class="method-step dispatch-card">
+            <span class="method-index">C</span>
+            <div>
+              <h3>Find the nearest reversal</h3>
+              <p>
+                Every input is moved, one at a time, until the leader changes. The least costly
+                credible reversal becomes the next thing worth testing.
+              </p>
+            </div>
+          </article>
+          <article class="method-step dispatch-card">
+            <span class="method-index">D</span>
+            <div>
+              <h3>Bind the conclusion to evidence</h3>
+              <p>
+                The brief carries its state hash, seed, assumption, falsifier, and model version.
+                A decision without its escape hatch is only a preference in formal clothes.
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="dispatch-section" aria-labelledby="dispatch-title">
+        <div class="dispatch-heading reveal">
+          <p class="section-intro">Dispatches from the field</p>
+          <h2 id="dispatch-title">The branches disagree usefully.</h2>
+        </div>
+        <div class="dispatch-carousel reveal">
+          <div class="branch-portraits" aria-hidden="true">
+            <span><i></i></span>
+            <span><i></i></span>
+            <span><i></i></span>
+          </div>
+          <div class="dispatch-copy" aria-live="polite">
+            <p id="dispatch-label">Strong branch</p>
+            <blockquote id="dispatch-quote"></blockquote>
+            <span id="dispatch-meta"></span>
+          </div>
+          <div class="carousel-controls">
+            <button id="dispatch-previous" type="button" aria-label="Previous field dispatch">
+              <span aria-hidden="true">←</span>
+            </button>
+            <span id="dispatch-count">1 / 3</span>
+            <button id="dispatch-next" type="button" aria-label="Next field dispatch">
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="export-section" aria-labelledby="export-title">
+        <div class="export-orbit" aria-hidden="true"><span></span><i></i><b></b></div>
+        <div class="export-copy reveal">
+          <p class="section-intro">Take the reasoning with you</p>
+          <h2 id="export-title">Leave with a test, not a verdict.</h2>
+          <p>
+            Export the exact field as readable Markdown or a complete local snapshot. No account,
+            network, or hidden model is involved.
+          </p>
+          <div class="export-actions">
+            <button class="button button-primary" id="download-brief" type="button">
+              Export decision brief
+            </button>
+            <button class="button button-secondary" id="download-json" type="button">
+              Download snapshot
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="footer-brand">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+        <strong>ORRERY</strong>
+      </div>
+      <p>Synthetic by design. Local by default.</p>
+      <p id="footer-version">Model —</p>
+    </footer>
+
+    <dialog class="reset-dialog" id="reset-dialog" aria-labelledby="reset-dialog-title">
+      <form method="dialog">
+        <p>Restore the starter field</p>
+        <h2 id="reset-dialog-title">Reset this dossier?</h2>
+        <p>Your edits to this one dossier and its simulation seed will be replaced.</p>
+        <div>
+          <button class="button button-quiet" value="cancel">Keep my field</button>
+          <button class="button button-primary" id="confirm-reset" value="confirm">
+            Reset dossier
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+  </body>
+</html>
