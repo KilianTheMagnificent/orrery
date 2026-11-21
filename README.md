@@ -80,7 +80,7 @@ No account, analytics, service worker, remote font, CDN, or backend is involved.
 
 ## Status
 
-`v1.0.0` — working, standalone static web application with 16 automated checks passing via
+`v1.0.1` — working, standalone static web application with 16 automated checks passing via
 `npm run check` on Node.js 20+.
 
 Local-first only. ORRERY does not handle logins, accounts, passwords, encryption, backups,
