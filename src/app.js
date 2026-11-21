@@ -5,8 +5,11 @@ import {
   buildDecisionBrief,
   clamp,
   clonePreset,
+  decodeSharePayload,
+  encodeSharePayload,
   mulberry32,
   optionFieldMeta,
+  stableHash,
 } from "./model.js";
 
 const STORAGE_KEY = "orrery.studio.v1";
@@ -55,9 +58,12 @@ function normalizedDossier(preset, candidate) {
   dossier.options = dossier.options.map((option) => {
     const saved = candidate.options?.find((entry) => entry?.id === option.id);
     if (!saved) return option;
+    const nextName = String(saved.name ?? option.name).slice(0, 64);
+    const keepShortName = nextName === option.name;
     return {
       ...option,
-      name: String(saved.name ?? option.name).slice(0, 64),
+      name: nextName,
+      shortName: keepShortName ? option.shortName : "",
       prior: clamp(saved.prior ?? option.prior, 1, 99),
       upside: clamp(saved.upside ?? option.upside),
       downside: clamp(saved.downside ?? option.downside),
@@ -69,46 +75,86 @@ function normalizedDossier(preset, candidate) {
   return dossier;
 }
 
+function applyImportedPayload(targetState, payload) {
+  if (!payload || typeof payload !== "object") return false;
+  const rawDossier = payload.dossier && typeof payload.dossier === "object" ? payload.dossier : payload;
+  if (!rawDossier || !Array.isArray(rawDossier.options) || rawDossier.options.length === 0) {
+    return false;
+  }
+  const requestedPresetId = payload.presetId ?? rawDossier.id ?? targetState.activePresetId;
+  const preset = PRESETS.find((candidate) => candidate.id === requestedPresetId)
+    ?? PRESETS.find((candidate) => candidate.id === targetState.activePresetId)
+    ?? PRESETS[0];
+  targetState.activePresetId = preset.id;
+  targetState.dossiers[preset.id] = normalizedDossier(preset, rawDossier);
+  if (Number.isFinite(payload.seed)) {
+    targetState.seeds[preset.id] = payload.seed >>> 0;
+  }
+  targetState.activeOptions[preset.id] = targetState.dossiers[preset.id].options[0].id;
+  targetState.dispatchIndex = 0;
+  return true;
+}
+
+function parseLocationHashState() {
+  const hash = window.location.hash || "";
+  if (!hash.startsWith("#state=")) return null;
+  const encoded = hash.slice("#state=".length);
+  const decoded = decodeSharePayload(encoded);
+  if (!decoded) return null;
+  if (decoded.d && typeof decoded.d === "object") {
+    return { presetId: decoded.p, seed: decoded.s, dossier: decoded.d };
+  }
+  return decoded;
+}
+
 function loadState() {
   const fallback = initialState();
+  let loaded = fallback;
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (!saved || typeof saved !== "object") return fallback;
-    const activePresetId = PRESETS.some((preset) => preset.id === saved.activePresetId)
-      ? saved.activePresetId
-      : fallback.activePresetId;
-    return {
-      activePresetId,
-      dossiers: Object.fromEntries(
-        PRESETS.map((preset) => [
-          preset.id,
-          normalizedDossier(preset, saved.dossiers?.[preset.id]),
-        ]),
-      ),
-      seeds: Object.fromEntries(
-        PRESETS.map((preset) => [
-          preset.id,
-          Number.isFinite(saved.seeds?.[preset.id]) ? saved.seeds[preset.id] >>> 0 : 156,
-        ]),
-      ),
-      activeOptions: Object.fromEntries(
-        PRESETS.map((preset) => {
-          const requested = saved.activeOptions?.[preset.id];
-          const valid = preset.options.some((option) => option.id === requested);
-          return [preset.id, valid ? requested : preset.options[0].id];
-        }),
-      ),
-      dispatchIndex: clamp(saved.dispatchIndex ?? 0, 0, 2),
-    };
+    if (saved && typeof saved === "object") {
+      const activePresetId = PRESETS.some((preset) => preset.id === saved.activePresetId)
+        ? saved.activePresetId
+        : fallback.activePresetId;
+      loaded = {
+        activePresetId,
+        dossiers: Object.fromEntries(
+          PRESETS.map((preset) => [
+            preset.id,
+            normalizedDossier(preset, saved.dossiers?.[preset.id]),
+          ]),
+        ),
+        seeds: Object.fromEntries(
+          PRESETS.map((preset) => [
+            preset.id,
+            Number.isFinite(saved.seeds?.[preset.id]) ? saved.seeds[preset.id] >>> 0 : 156,
+          ]),
+        ),
+        activeOptions: Object.fromEntries(
+          PRESETS.map((preset) => {
+            const requested = saved.activeOptions?.[preset.id];
+            const valid = preset.options.some((option) => option.id === requested);
+            return [preset.id, valid ? requested : preset.options[0].id];
+          }),
+        ),
+        dispatchIndex: clamp(saved.dispatchIndex ?? 0, 0, 2),
+      };
+    }
   } catch {
-    return fallback;
+    loaded = fallback;
   }
+  const shared = parseLocationHashState();
+  if (shared) {
+    applyImportedPayload(loaded, shared);
+  }
+  return loaded;
 }
 
 let state = loadState();
 let analysis;
 let saveTimer;
 let toastTimer;
+let analysisRaf = 0;
 let dispatches = [];
 
 function currentDossier() {
@@ -154,8 +200,27 @@ function optionColor(index) {
 }
 
 function displayName(option) {
-  if (option.name.length <= 20) return option.name;
-  return option.shortName || option.name.slice(0, 18);
+  const trimmed = String(option.name ?? "").trim();
+  if (trimmed.length <= 20) return trimmed || option.shortName || option.id;
+  if (option.shortName) return option.shortName;
+  return `${trimmed.slice(0, 19).trimEnd()}…`;
+}
+
+function setActiveOptionTab(activeId) {
+  const accordion = $("#option-accordion");
+  const tabs = $$("[data-option-tab]", accordion);
+  if (!tabs.some((tab) => tab.dataset.optionTab === activeId)) {
+    renderOptionAccordion();
+    return;
+  }
+  tabs.forEach((tab) => {
+    const active = tab.dataset.optionTab === activeId;
+    const slice = tab.closest(".option-slice");
+    const panel = slice?.querySelector(".option-controls");
+    tab.setAttribute("aria-expanded", String(active));
+    slice?.classList.toggle("is-active", active);
+    if (panel) panel.hidden = !active;
+  });
 }
 
 function renderOptionAccordion() {
@@ -444,8 +509,12 @@ function renderFrontier() {
       .join("");
     tooltip.innerHTML = `<strong>${point.risk}% posture · ${escapeHtml(displayName(winner))} leads</strong>${rows}`;
     tooltip.hidden = false;
-    tooltip.style.left = `${((guideX / width) * bounds.width).toFixed(1)}px`;
-    tooltip.style.top = `${Math.max(52, ((event.clientY - bounds.top) / bounds.height) * height)}px`;
+    const wrapBounds = tooltip.offsetParent?.getBoundingClientRect() ?? bounds;
+    const leftPx = (bounds.left - wrapBounds.left) + (guideX / width) * bounds.width;
+    const rawTopPx = event.clientY - wrapBounds.top;
+    const maxTopPx = Math.max(52, wrapBounds.height - (tooltip.offsetHeight || 80) - 8);
+    tooltip.style.left = `${leftPx.toFixed(1)}px`;
+    tooltip.style.top = `${Math.min(maxTopPx, Math.max(52, rawTopPx)).toFixed(1)}px`;
   });
 
   overlay.addEventListener("pointerleave", () => {
@@ -517,6 +586,8 @@ function buildDispatches() {
   const winnerField = analysis.simulation.options.find((option) => option.id === winner.id);
   const runnerField = analysis.simulation.options.find((option) => option.id === runner.id);
   const flip = analysis.selectedFlip;
+  const challenger = (flip && dossier.options.find((option) => option.id === flip.challengerId)) || runner;
+  const challengerField = analysis.simulation.options.find((option) => option.id === challenger.id) ?? runnerField;
 
   return [
     {
@@ -532,9 +603,9 @@ function buildDispatches() {
     {
       label: "Dissenting branch",
       quote: flip
-        ? `${runner.name} becomes the better read when ${flip.optionName}’s ${flip.fieldLabel} ${flip.direction}s from ${Math.round(flip.from)}${flip.unit} to ${Math.round(flip.to)}${flip.unit}. That is the fact to hunt.`
+        ? `${challenger.name} becomes the better read when ${flip.optionName}’s ${flip.fieldLabel} ${flip.direction}s from ${Math.round(flip.from)}${flip.unit} to ${Math.round(flip.to)}${flip.unit}. That is the fact to hunt.`
         : `${runner.name} still leads in ${Math.round(runnerField.preferredProbability * 100)}% of draws, but no single bounded input overturns the current read.`,
-      meta: `${Math.round(runnerField.preferredProbability * 100)}% of draws prefer ${displayName(runner)}`,
+      meta: `${Math.round(challengerField.preferredProbability * 100)}% of draws prefer ${displayName(challenger)}`,
     },
   ];
 }
@@ -563,21 +634,82 @@ class HeroField {
     this.height = 0;
     this.analysis = null;
     this.dossier = null;
+    this.dots = [];
+    this.palette = this.readPalette();
     this.visible = true;
-    this.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.rafId = 0;
+    this.motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
+    this.reducedMotion = this.motionQuery.matches;
+    this.motionQuery.addEventListener?.("change", (event) => {
+      this.reducedMotion = event.matches;
+      if (this.reducedMotion) {
+        this.stop();
+        this.renderFrame(0);
+      } else if (this.visible && !document.hidden) {
+        this.start();
+      }
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        this.stop();
+      } else if (this.visible && !this.reducedMotion) {
+        this.start();
+      }
+    });
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
     this.visibilityObserver = new IntersectionObserver(([entry]) => {
       this.visible = entry.isIntersecting;
+      if (this.visible) {
+        if (this.reducedMotion) this.renderFrame(0);
+        else if (!document.hidden) this.start();
+      } else {
+        this.stop();
+      }
     });
     this.visibilityObserver.observe(canvas);
     this.resize();
-    requestAnimationFrame((time) => this.draw(time));
+  }
+
+  readPalette() {
+    return {
+      colors: OPTION_COLORS.map((_, index) => optionColor(index)),
+      paper: cssColor("--paper"),
+      ink: cssColor("--ink"),
+      acid: cssColor("--acid"),
+    };
+  }
+
+  rebuildDots() {
+    if (!this.analysis || !this.dossier) {
+      this.dots = [];
+      return;
+    }
+    const random = mulberry32(this.analysis.simulation.seed);
+    const optionIndex = new Map(this.dossier.options.map((option, index) => [option.id, index]));
+    this.dots = this.analysis.simulation.samples.slice(0, 210).map((sample, index) => {
+      const branch = optionIndex.get(sample.winnerId) ?? 0;
+      return {
+        branch,
+        baseTheta: index * 2.399963 + random() * 0.34,
+        radiusRatio: 0.38 + branch * 0.19 + (random() - 0.5) * 0.14,
+        ellipse: 0.34 + branch * 0.035,
+        dot: 0.7 + Math.min(2.2, Math.max(0, sample.margin) * 0.045),
+        alpha: 0.18 + Math.min(0.58, Math.abs(sample.margin) * 0.012),
+      };
+    });
   }
 
   update(nextAnalysis, dossier) {
     this.analysis = nextAnalysis;
     this.dossier = dossier;
+    this.rebuildDots();
+    if (this.reducedMotion) {
+      this.stop();
+      if (this.visible) this.renderFrame(0);
+    } else if (this.visible && !document.hidden) {
+      this.start();
+    }
   }
 
   resize() {
@@ -588,79 +720,88 @@ class HeroField {
     this.canvas.width = Math.round(this.width * ratio);
     this.canvas.height = Math.round(this.height * ratio);
     this.context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    this.palette = this.readPalette();
+    if (this.visible && this.analysis && this.dossier) {
+      this.renderFrame(this.reducedMotion ? 0 : performance.now());
+    }
   }
 
-  draw(time) {
-    if (this.visible && this.analysis && this.dossier) {
-      const context = this.context;
-      const width = this.width;
-      const height = this.height;
-      const centerX = width * 0.56;
-      const centerY = height * 0.52;
-      const maxRadius = Math.min(width * 0.43, height * 0.43);
-      const phase = this.reducedMotion ? 0 : time * 0.000035;
-      // map passes the element, not the index, and optionColor indexes by number —
-      // this resolved to ["", "", ""], an unparseable fillStyle the canvas ignores,
-      // so every dot kept the previous frame's --ink and vanished into the background.
-      const colors = OPTION_COLORS.map((_, index) => optionColor(index));
-      const paper = cssColor("--paper");
-      const ink = cssColor("--ink");
-      context.clearRect(0, 0, width, height);
+  start() {
+    if (this.rafId || this.reducedMotion || !this.visible || document.hidden) return;
+    const tick = (time) => {
+      this.rafId = 0;
+      if (!this.visible || this.reducedMotion || document.hidden) return;
+      this.renderFrame(time);
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
 
-      context.save();
-      context.translate(centerX, centerY);
-      for (let ring = 0; ring < 6; ring += 1) {
-        const radius = maxRadius * (0.28 + ring * 0.135);
-        context.beginPath();
-        context.ellipse(
-          0,
-          0,
-          radius,
-          radius * (0.32 + ring * 0.025),
-          -0.48 + ring * 0.18 + phase * (ring % 2 ? -1 : 1),
-          0,
-          Math.PI * 2,
-        );
-        context.strokeStyle = `rgba(243, 239, 230, ${0.075 + ring * 0.014})`;
-        context.lineWidth = 1;
-        context.stroke();
-      }
-      context.restore();
+  stop() {
+    if (!this.rafId) return;
+    cancelAnimationFrame(this.rafId);
+    this.rafId = 0;
+  }
 
-      const random = mulberry32(this.analysis.simulation.seed);
-      const optionIndex = new Map(this.dossier.options.map((option, index) => [option.id, index]));
-      this.analysis.simulation.samples.slice(0, 210).forEach((sample, index) => {
-        const branch = optionIndex.get(sample.winnerId) ?? 0;
-        const theta = index * 2.399963 + random() * 0.34 + phase * (branch + 1) * 2;
-        const baseRadius = maxRadius * (0.38 + branch * 0.19);
-        const radius = baseRadius + (random() - 0.5) * maxRadius * 0.14;
-        const ellipse = 0.34 + branch * 0.035;
-        const x = centerX + Math.cos(theta) * radius;
-        const y = centerY + Math.sin(theta) * radius * ellipse;
-        const dot = 0.7 + Math.min(2.2, Math.max(0, sample.margin) * 0.045);
-        context.beginPath();
-        context.arc(x, y, dot, 0, Math.PI * 2);
-        context.globalAlpha = 0.18 + Math.min(0.58, Math.abs(sample.margin) * 0.012);
-        context.fillStyle = colors[branch];
-        context.fill();
-      });
-      context.globalAlpha = 1;
+  renderFrame(time) {
+    if (!this.analysis || !this.dossier) return;
+    const context = this.context;
+    const width = this.width;
+    const height = this.height;
+    const centerX = width * 0.56;
+    const centerY = height * 0.52;
+    const maxRadius = Math.min(width * 0.43, height * 0.43);
+    const phase = this.reducedMotion ? 0 : time * 0.000035;
+    const { colors, paper, ink, acid } = this.palette;
+    context.clearRect(0, 0, width, height);
 
-      const glow = context.createRadialGradient(centerX, centerY, 0, centerX, centerY, 48);
-      glow.addColorStop(0, paper);
-      glow.addColorStop(0.12, cssColor("--acid"));
-      glow.addColorStop(0.28, "rgba(217, 255, 99, 0.18)");
-      glow.addColorStop(1, "rgba(217, 255, 99, 0)");
-      context.fillStyle = glow;
+    context.save();
+    context.translate(centerX, centerY);
+    for (let ring = 0; ring < 6; ring += 1) {
+      const radius = maxRadius * (0.28 + ring * 0.135);
       context.beginPath();
-      context.arc(centerX, centerY, 48, 0, Math.PI * 2);
-      context.fill();
-      context.fillStyle = ink;
+      context.ellipse(
+        0,
+        0,
+        radius,
+        radius * (0.32 + ring * 0.025),
+        -0.48 + ring * 0.18 + phase * (ring % 2 ? -1 : 1),
+        0,
+        Math.PI * 2,
+      );
+      context.strokeStyle = `rgba(243, 239, 230, ${0.075 + ring * 0.014})`;
+      context.lineWidth = 1;
+      context.stroke();
+    }
+    context.restore();
+
+    for (let i = 0; i < this.dots.length; i += 1) {
+      const d = this.dots[i];
+      const theta = d.baseTheta + phase * (d.branch + 1) * 2;
+      const radius = maxRadius * d.radiusRatio;
+      const x = centerX + Math.cos(theta) * radius;
+      const y = centerY + Math.sin(theta) * radius * d.ellipse;
       context.beginPath();
-      context.arc(centerX, centerY, 3, 0, Math.PI * 2);
+      context.arc(x, y, d.dot, 0, Math.PI * 2);
+      context.globalAlpha = d.alpha;
+      context.fillStyle = colors[d.branch];
       context.fill();
     }
-    requestAnimationFrame((nextTime) => this.draw(nextTime));
+    context.globalAlpha = 1;
+
+    const glow = context.createRadialGradient(centerX, centerY, 0, centerX, centerY, 48);
+    glow.addColorStop(0, paper);
+    glow.addColorStop(0.12, acid);
+    glow.addColorStop(0.28, "rgba(217, 255, 99, 0.18)");
+    glow.addColorStop(1, "rgba(217, 255, 99, 0)");
+    context.fillStyle = glow;
+    context.beginPath();
+    context.arc(centerX, centerY, 48, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = ink;
+    context.beginPath();
+    context.arc(centerX, centerY, 3, 0, Math.PI * 2);
+    context.fill();
   }
 }
 
@@ -676,6 +817,43 @@ function refreshAnalysis({ save = true } = {}) {
   renderDispatch();
   heroField.update(analysis, dossier);
   if (save) scheduleSave();
+}
+
+function scheduleAnalysisRefresh() {
+  if (analysisRaf) return;
+  analysisRaf = requestAnimationFrame(() => {
+    analysisRaf = 0;
+    refreshAnalysis();
+  });
+}
+
+function refreshTextOnly({ updateNames = false } = {}) {
+  const dossier = currentDossier();
+  if (!analysis) {
+    refreshAnalysis();
+    return;
+  }
+  analysis.stateHash = stableHash(dossier);
+  $("#state-hash").textContent = `State ${analysis.stateHash}`;
+  $("#footer-version").textContent = `${MODEL_VERSION} · ${analysis.stateHash}`;
+  if (updateNames) {
+    const byId = new Map(dossier.options.map((option) => [option.id, option]));
+    analysis.simulation.options.forEach((simOpt) => {
+      const current = byId.get(simOpt.id);
+      if (current) {
+        simOpt.name = current.name;
+        simOpt.shortName = current.shortName;
+      }
+    });
+    analysis.flips.forEach((flip) => {
+      const current = byId.get(flip.optionId);
+      if (current) flip.optionName = current.name;
+    });
+    renderFrontier();
+    renderDecision();
+  }
+  renderDispatch();
+  scheduleSave();
 }
 
 function renderAll({ save = true } = {}) {
@@ -723,22 +901,59 @@ function exportSnapshot() {
   showToast("Complete local snapshot downloaded.");
 }
 
-async function copyBrief() {
-  const brief = buildDecisionBrief(currentDossier(), analysis);
+async function copyText(text, okMessage, fallbackMessage) {
   try {
     if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
-    await navigator.clipboard.writeText(brief);
-    showToast("Decision brief copied.");
+    await navigator.clipboard.writeText(text);
+    showToast(okMessage);
   } catch {
     const textarea = document.createElement("textarea");
-    textarea.value = brief;
+    textarea.value = text;
     textarea.style.position = "fixed";
     textarea.style.opacity = "0";
     document.body.append(textarea);
     textarea.select();
     const copied = document.execCommand("copy");
     textarea.remove();
-    showToast(copied ? "Decision brief copied." : "Copy unavailable. Export the brief instead.");
+    showToast(copied ? okMessage : fallbackMessage);
+  }
+}
+
+async function copyBrief() {
+  const brief = buildDecisionBrief(currentDossier(), analysis);
+  await copyText(brief, "Decision brief copied.", "Copy unavailable. Export the brief instead.");
+}
+
+async function copyShareLink() {
+  const encoded = encodeSharePayload({
+    p: state.activePresetId,
+    s: currentSeed(),
+    d: currentDossier(),
+  });
+  const nextHash = `#state=${encoded}`;
+  try {
+    history.replaceState(null, "", nextHash);
+  } catch {
+    window.location.hash = nextHash;
+  }
+  await copyText(
+    window.location.href,
+    "Offline shareable link copied.",
+    "Share link written to the address bar.",
+  );
+}
+
+async function importSnapshotFile(file) {
+  if (!file) return;
+  try {
+    const raw = JSON.parse(await file.text());
+    if (!applyImportedPayload(state, raw)) {
+      throw new Error("Invalid snapshot format");
+    }
+    renderAll();
+    showToast("Snapshot imported.");
+  } catch {
+    showToast("Could not import snapshot. Select a valid ORRERY JSON file.");
   }
 }
 
@@ -754,7 +969,7 @@ $("#option-accordion").addEventListener("click", (event) => {
   const tab = event.target.closest("[data-option-tab]");
   if (!tab) return;
   state.activeOptions[state.activePresetId] = tab.dataset.optionTab;
-  renderOptionAccordion();
+  setActiveOptionTab(tab.dataset.optionTab);
   scheduleSave();
 });
 
@@ -766,45 +981,49 @@ $("#option-accordion").addEventListener("input", (event) => {
   const field = input.dataset.optionField;
   if (field === "name") {
     option.name = input.value.slice(0, 64);
+    const presetOption = PRESETS.find((p) => p.id === state.activePresetId)
+      ?.options.find((o) => o.id === option.id);
+    option.shortName = presetOption && option.name === presetOption.name ? presetOption.shortName : "";
     const slice = input.closest(".option-slice");
     $(".option-tab-name", slice).textContent = displayName(option);
-  } else {
-    option[field] = Number(input.value);
-    const output = input.closest(".range-field").querySelector("output");
-    output.textContent = `${Math.round(option[field])}${FIELD_META[field].unit}`;
-    const optionIndex = currentDossier().options.indexOf(option);
-    applyRangeProgress(input, optionColor(optionIndex));
+    refreshTextOnly({ updateNames: true });
+    return;
   }
-  refreshAnalysis();
+  option[field] = Number(input.value);
+  const output = input.closest(".range-field").querySelector("output");
+  output.textContent = `${Math.round(option[field])}${FIELD_META[field].unit}`;
+  const optionIndex = currentDossier().options.indexOf(option);
+  applyRangeProgress(input, optionColor(optionIndex));
+  scheduleAnalysisRefresh();
 });
 
 $("#dossier-title").addEventListener("input", (event) => {
   currentDossier().title = event.target.value.slice(0, 120);
-  refreshAnalysis();
+  refreshTextOnly();
 });
 
 $("#dossier-assumption").addEventListener("input", (event) => {
   currentDossier().assumption = event.target.value.slice(0, 180);
-  refreshAnalysis();
+  refreshTextOnly();
 });
 
 $("#dossier-falsifier").addEventListener("input", (event) => {
   currentDossier().falsifier = event.target.value.slice(0, 180);
-  refreshAnalysis();
+  refreshTextOnly();
 });
 
 $("#risk-posture").addEventListener("input", (event) => {
   currentDossier().riskPosture = Number(event.target.value);
   $("#risk-posture-value").textContent = `${event.target.value}%`;
   applyRangeProgress(event.target);
-  refreshAnalysis();
+  scheduleAnalysisRefresh();
 });
 
 $("#urgency").addEventListener("input", (event) => {
   currentDossier().urgency = Number(event.target.value);
   $("#urgency-value").textContent = `${event.target.value}%`;
   applyRangeProgress(event.target, cssColor("--cobalt"));
-  refreshAnalysis();
+  scheduleAnalysisRefresh();
 });
 
 $("#reset-dossier").addEventListener("click", () => {
@@ -828,6 +1047,21 @@ $("#rerun-field").addEventListener("click", () => {
 $("#copy-brief").addEventListener("click", copyBrief);
 $("#download-brief").addEventListener("click", exportBrief);
 $("#download-json").addEventListener("click", exportSnapshot);
+$("#import-json").addEventListener("click", () => $("#import-json-input").click());
+$("#import-json-input").addEventListener("change", async (event) => {
+  const input = event.target;
+  await importSnapshotFile(input.files?.[0]);
+  input.value = "";
+});
+$("#copy-share-link").addEventListener("click", copyShareLink);
+
+window.addEventListener("hashchange", () => {
+  const shared = parseLocationHashState();
+  if (shared && applyImportedPayload(state, shared)) {
+    renderAll();
+    showToast("Loaded shared field from link.");
+  }
+});
 
 $("#dispatch-previous").addEventListener("click", () => {
   state.dispatchIndex = (state.dispatchIndex - 1 + dispatches.length) % dispatches.length;

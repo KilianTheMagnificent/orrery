@@ -8,6 +8,8 @@ import {
   buildDecisionBrief,
   clonePreset,
   decisionFrontier,
+  decodeSharePayload,
+  encodeSharePayload,
   findSmallestFlip,
   rankOptions,
   scoreOption,
@@ -95,4 +97,15 @@ test("decision brief carries reproduction and limitation evidence", () => {
   assert.match(brief, /Simulation seed: `156`/);
   assert.match(brief, /not a forecast/i);
   assert.match(brief, /Falsifier/);
+});
+
+test("offline share hash payload round-trips unicode dossiers and rejects malformed inputs", () => {
+  const dossier = clonePreset("focused-release");
+  dossier.title = "Launch café workflow — Q4?";
+  const encoded = encodeSharePayload({ p: dossier.id, s: 156, d: dossier });
+  assert.match(encoded, /^[A-Za-z0-9_-]+$/);
+  const decoded = decodeSharePayload(encoded);
+  assert.deepEqual(decoded, { p: dossier.id, s: 156, d: dossier });
+  assert.equal(decodeSharePayload(""), null);
+  assert.equal(decodeSharePayload("!!!not-base64!!!"), null);
 });

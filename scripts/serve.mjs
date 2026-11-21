@@ -16,8 +16,15 @@ const mimeTypes = {
 };
 
 const server = createServer(async (request, response) => {
-  const rawPath = new URL(request.url ?? "/", `http://${host}`).pathname;
-  const requestedPath = rawPath === "/" ? "/index.html" : decodeURIComponent(rawPath);
+  let rawPath;
+  let requestedPath;
+  try {
+    rawPath = new URL(request.url ?? "/", `http://${host}`).pathname;
+    requestedPath = rawPath === "/" ? "/index.html" : decodeURIComponent(rawPath);
+  } catch {
+    response.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }).end("Bad request");
+    return;
+  }
   const filePath = normalize(join(projectRoot, requestedPath));
 
   if (relative(projectRoot, filePath).startsWith("..")) {

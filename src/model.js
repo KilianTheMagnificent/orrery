@@ -146,7 +146,10 @@ export const PRESETS = [
 
 export function clonePreset(id = PRESETS[0].id) {
   const preset = PRESETS.find((candidate) => candidate.id === id) ?? PRESETS[0];
-  return JSON.parse(JSON.stringify(preset));
+  return {
+    ...preset,
+    options: preset.options.map((option) => ({ ...option })),
+  };
 }
 
 export function clamp(value, min = 0, max = 100) {
@@ -318,29 +321,39 @@ export function simulateDecision(dossier, { runs = 800, seed } = {}) {
   };
 }
 
-function cloneDossier(dossier) {
-  return JSON.parse(JSON.stringify(dossier));
-}
-
-function winnerId(dossier) {
-  return rankOptions(dossier)[0].option.id;
-}
-
 export function findSmallestFlip(dossier) {
-  const currentWinner = winnerId(dossier);
+  const baseRanking = rankOptions(dossier);
+  const currentWinner = baseRanking[0].option.id;
+  const baseScores = dossier.options.map((option) =>
+    scoreOption(option, dossier.riskPosture, dossier.urgency),
+  );
   const candidates = [];
 
   dossier.options.forEach((option, optionIndex) => {
+    const trialOption = { ...option };
     for (const [field, meta] of Object.entries(FIELD_META)) {
       const current = clamp(option[field], meta.min, meta.max);
       const direction = option.id === currentWinner ? -meta.favorable : meta.favorable;
       const limit = direction > 0 ? meta.max : meta.min;
       const available = Math.abs(limit - current);
+      const savedValue = trialOption[field];
 
       for (let delta = 1; delta <= available; delta += 1) {
-        const changed = cloneDossier(dossier);
-        changed.options[optionIndex][field] = current + direction * delta;
-        const nextWinner = winnerId(changed);
+        trialOption[field] = current + direction * delta;
+        const trialScore = scoreOption(trialOption, dossier.riskPosture, dossier.urgency);
+        let bestIdx = 0;
+        let bestScore = optionIndex === 0 ? trialScore : baseScores[0];
+        let bestName = dossier.options[0].name;
+        for (let i = 1; i < dossier.options.length; i += 1) {
+          const score = i === optionIndex ? trialScore : baseScores[i];
+          const name = dossier.options[i].name;
+          if (score > bestScore || (score === bestScore && name.localeCompare(bestName) < 0)) {
+            bestIdx = i;
+            bestScore = score;
+            bestName = name;
+          }
+        }
+        const nextWinner = dossier.options[bestIdx].id;
         if (nextWinner === currentWinner) continue;
 
         const evidenceResistance =
@@ -363,6 +376,7 @@ export function findSmallestFlip(dossier) {
         });
         break;
       }
+      trialOption[field] = savedValue;
     }
   });
 
@@ -460,5 +474,35 @@ The model is deliberately transparent and uncalibrated. Its output is only as us
 }
 
 export function optionFieldMeta() {
-  return JSON.parse(JSON.stringify(FIELD_META));
+  return Object.fromEntries(
+    Object.entries(FIELD_META).map(([key, meta]) => [key, { ...meta }]),
+  );
+}
+
+export function encodeSharePayload(payload) {
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+export function decodeSharePayload(encoded) {
+  if (typeof encoded !== "string" || !encoded || !/^[A-Za-z0-9_-]+$/.test(encoded)) {
+    return null;
+  }
+  try {
+    const padded = encoded.replaceAll("-", "+").replaceAll("_", "/")
+      + "=".repeat((4 - (encoded.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
 }

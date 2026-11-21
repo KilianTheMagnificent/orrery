@@ -10,7 +10,7 @@ find the cheapest contested assumption worth testing next.
 
 ## Live demo
 
-Once published with GitHub Pages enabled, the static web app runs directly in your browser at:
+Try the live static app directly in your browser:
 
 - <https://kilianthemagnificent.github.io/orrery/>
 
@@ -73,7 +73,8 @@ substitute for domain evidence.
 - `E` exports the current Markdown brief when focus is not in a form.
 - Markdown briefs include the assumption, falsifier, state hash, seed, model version,
   input table, and limitations.
-- JSON snapshots contain the complete active dossier and reproduction metadata.
+- JSON snapshots can be downloaded and re-imported locally with the full active dossier and reproduction metadata.
+- Offline `#state=` shareable links encode the active dossier and seed directly in the URL fragment with zero server calls.
 
 No account, analytics, service worker, remote font, CDN, or backend is involved.
 
