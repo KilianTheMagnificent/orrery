@@ -20,7 +20,7 @@ requests.
 ## Run locally
 
 ORRERY has no package dependencies, requires no `npm install`, and makes no network requests.
-Requires Node.js 20 or newer for the local preview server and built-in test runner.
+Requires Node.js 22 or newer for the local preview server and built-in test runner.
 
 ```bash
 git clone https://github.com/KilianTheMagnificent/orrery.git
@@ -32,7 +32,7 @@ npm run dev
 Then open <http://127.0.0.1:4173/> in your browser.
 
 `npm run check` verifies JavaScript syntax across `src/model.js`, `src/app.js`, and
-`scripts/serve.mjs`, then runs the 16 automated model and static-contract tests (`tests/model.test.mjs`
+`scripts/serve.mjs`, then runs the 17 automated model and static-contract tests (`tests/model.test.mjs`
 and `tests/static.test.mjs`).
 
 ## What the controls mean
@@ -80,8 +80,8 @@ No account, analytics, service worker, remote font, CDN, or backend is involved.
 
 ## Status
 
-`v1.0.1` — working, standalone static web application with 16 automated checks passing via
-`npm run check` on Node.js 20+.
+`v1.0.1` — working, standalone static web application with 17 automated checks passing via
+`npm run check` on Node.js 22+.
 
 Local-first only. ORRERY does not handle logins, accounts, passwords, encryption, backups,
 or external network requests.
